@@ -41,7 +41,10 @@ def build_ydl_opts(args, total: int):
     out_dir = args.output
     os.makedirs(out_dir, exist_ok=True)
 
-    fmt = args.format or "bestvideo[ext=mp4]+bestaudio/best"
+    fmt = args.format or f"bv*[height<={args.max_height}][ext=mp4]+ba/bv*[height<={args.max_height}]+ba/best"
+    # プレイヤークライアントは基本 yt-dlp 任せ（YouTube 側の仕様変更に追従するため）。
+    # 固定すると SABR 等で映像が取れなくなることがある (issue #12482)。
+    player_clients = [c.strip() for c in (args.player_client or "").split(",") if c.strip()]
 
     opts = {
         "format": fmt,
@@ -53,10 +56,13 @@ def build_ydl_opts(args, total: int):
         "socket_timeout": 30,
         "fragment_retries": 5,
         "retries": 3,
+        "force_ipv4": args.force_ipv4,
         "http_headers": {
             "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
         },
     }
+    if player_clients:
+        opts["extractor_args"] = {"youtube": {"player_client": player_clients}}
 
     if args.cookies_from_browser:
         # 文字列 -> (browser, None, None, None)
@@ -75,8 +81,9 @@ def download_all(urls: List[str], args):
         print("❗ URL がありません。--urls か --list-file で指定してください。")
         return
 
+    fmt_display = args.format or f"bv*[height<={args.max_height}][ext=mp4]+ba/bv*[height<={args.max_height}]+ba/best"
     print(f"📂 保存先: {args.output}")
-    print(f"🎯 フォーマット: {args.format or 'bestvideo[ext=mp4]+bestaudio/best'}")
+    print(f"🎯 フォーマット: {fmt_display}")
     print(f"📥 件数: {len(urls)}")
 
     ydl_opts = build_ydl_opts(args, len(urls))
@@ -96,8 +103,8 @@ def parse_args():
     psr.add_argument("--merge", default="mp4", help="マージ後のコンテナ拡張子")
     psr.add_argument(
         "--format",
-        default="bestvideo[ext=mp4]+bestaudio/best",
-        help="yt-dlp の format 指定（デフォルトは mp4 優先）",
+        default=None,
+        help="yt-dlp の format 指定（省略時は --max-height に基づき自動設定）",
     )
     psr.add_argument(
         "--cookies",
@@ -107,6 +114,22 @@ def parse_args():
         "--cookies-from-browser",
         nargs="+",
         help="ブラウザから cookie を自動取得 (例: chrome Default)",
+    )
+    psr.add_argument(
+        "--player-client",
+        default=None,
+        help="YouTube プレイヤークライアントを指定 (例: web, tv, android_vr)。省略時は yt-dlp の既定。カンマ区切りで複数指定可",
+    )
+    psr.add_argument(
+        "--force-ipv4",
+        action="store_true",
+        help="IPv4 優先で接続 (403 や接続不良時の回避策)",
+    )
+    psr.add_argument(
+        "--max-height",
+        type=int,
+        default=1080,
+        help="最大解像度を指定 (デフォルト: 1080)。--format を明示した場合は無視",
     )
     return psr.parse_args()
 
